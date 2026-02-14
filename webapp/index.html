@@ -1,0 +1,336 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Creator Mini App</title>
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <style>
+    :root {
+      --bg: #0b0b0c;
+      --fg: #ffffff;
+      --muted: rgba(255,255,255,0.7);
+      --card: rgba(255,255,255,0.06);
+      --border: rgba(255,255,255,0.12);
+    }
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, Arial;
+      background: var(--bg);
+      color: var(--fg);
+    }
+    .wrap {
+      max-width: 720px;
+      margin: 0 auto;
+      padding: 16px;
+    }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 14px;
+      margin-bottom: 12px;
+    }
+    h1 { font-size: 18px; margin: 0 0 6px 0; }
+    .muted { color: var(--muted); font-size: 13px; }
+    .row { display: flex; gap: 8px; flex-wrap: wrap; }
+    .btn {
+      appearance: none;
+      border: 1px solid var(--border);
+      background: rgba(255,255,255,0.04);
+      color: var(--fg);
+      padding: 10px 12px;
+      border-radius: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      user-select: none;
+    }
+    .btn.primary { background: rgba(255,255,255,0.12); }
+    .btn.active { outline: 2px solid rgba(255,255,255,0.28); }
+    textarea {
+      width: 100%;
+      min-height: 120px;
+      padding: 12px;
+      border-radius: 12px;
+      border: 1px solid var(--border);
+      background: rgba(0,0,0,0.25);
+      color: var(--fg);
+      resize: vertical;
+      box-sizing: border-box;
+    }
+    .result img, .result video {
+      width: 100%;
+      border-radius: 12px;
+      border: 1px solid var(--border);
+      background: rgba(0,0,0,0.3);
+    }
+    .err {
+      color: #ffb4b4;
+      background: rgba(255,0,0,0.08);
+      border: 1px solid rgba(255,0,0,0.20);
+      border-radius: 12px;
+      padding: 10px;
+      margin-top: 10px;
+      font-size: 13px;
+    }
+    .ok {
+      color: rgba(255,255,255,0.92);
+      font-size: 14px;
+      white-space: pre-wrap;
+      line-height: 1.35;
+    }
+    .small { font-size: 12px; color: var(--muted); }
+    a { color: rgba(255,255,255,0.9); }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="card">
+      <h1>Creator Mini App</h1>
+      <div class="muted" id="userLine">Загрузка…</div>
+      <div class="muted" id="limitLine"></div>
+    </div>
+
+    <div class="card">
+      <div class="row" style="margin-bottom: 10px;">
+        <button class="btn active" id="tabChat">Чат</button>
+        <button class="btn" id="tabImage">Картинка</button>
+        <button class="btn" id="tabVideo">Видео</button>
+      </div>
+      <textarea id="prompt" placeholder="Напиши промпт…"></textarea>
+      <div class="row" style="margin-top: 10px;">
+        <button class="btn primary" id="btnGo">Сгенерировать</button>
+        <button class="btn" id="btnBuy">Купить PRO ⭐</button>
+        <button class="btn" id="btnRef">Пригласить друга</button>
+      </div>
+      <div class="small" style="margin-top: 8px;">Подсказка: если что-то не генерится — поменяй модель в .env (HF_IMAGE_MODEL / HF_VIDEO_MODEL).</div>
+      <div id="msg" class="err" style="display:none"></div>
+    </div>
+
+    <div class="card result">
+      <div class="muted" style="margin-bottom: 8px;">Результат</div>
+      <div id="result"></div>
+    </div>
+
+    <div class="card" id="linksCard" style="display:none">
+      <div class="muted" style="margin-bottom: 8px;">Ссылки</div>
+      <div class="row" id="linksRow"></div>
+    </div>
+  </div>
+
+<script>
+  const WebApp = window.Telegram?.WebApp;
+  if (WebApp) {
+    WebApp.ready();
+    // Apply Telegram theme if available
+    try {
+      const t = WebApp.themeParams || {};
+      if (t.bg_color) document.documentElement.style.setProperty('--bg', t.bg_color);
+      if (t.text_color) document.documentElement.style.setProperty('--fg', t.text_color);
+      if (t.hint_color) document.documentElement.style.setProperty('--muted', t.hint_color);
+      if (t.secondary_bg_color) document.documentElement.style.setProperty('--card', t.secondary_bg_color);
+    } catch (e) {}
+  }
+
+  let kind = 'chat';
+
+  const tabChat = document.getElementById('tabChat');
+  const tabImage = document.getElementById('tabImage');
+  const tabVideo = document.getElementById('tabVideo');
+  const promptEl = document.getElementById('prompt');
+  const btnGo = document.getElementById('btnGo');
+  const btnBuy = document.getElementById('btnBuy');
+  const btnRef = document.getElementById('btnRef');
+  const resultEl = document.getElementById('result');
+  const msgEl = document.getElementById('msg');
+  const userLine = document.getElementById('userLine');
+  const limitLine = document.getElementById('limitLine');
+  const linksCard = document.getElementById('linksCard');
+  const linksRow = document.getElementById('linksRow');
+
+  function setActiveTab(k) {
+    kind = k;
+    tabChat.classList.toggle('active', k==='chat');
+    tabImage.classList.toggle('active', k==='image');
+    tabVideo.classList.toggle('active', k==='video');
+    if (k==='chat') promptEl.placeholder = 'Напиши запрос (чат)…';
+    if (k==='image') promptEl.placeholder = 'Опиши картинку…';
+    if (k==='video') promptEl.placeholder = 'Опиши короткое видео…';
+  }
+
+  tabChat.onclick = () => setActiveTab('chat');
+  tabImage.onclick = () => setActiveTab('image');
+  tabVideo.onclick = () => setActiveTab('video');
+
+  function showError(text) {
+    msgEl.textContent = text;
+    msgEl.style.display = 'block';
+  }
+  function clearError() {
+    msgEl.textContent = '';
+    msgEl.style.display = 'none';
+  }
+
+  function initData() {
+    return WebApp ? WebApp.initData : '';
+  }
+
+  async function api(path, opts={}) {
+    const headers = Object.assign({}, opts.headers||{}, {
+      'X-TG-INITDATA': initData(),
+    });
+    const res = await fetch(path, Object.assign({}, opts, { headers }));
+    const ct = res.headers.get('content-type') || '';
+    let body;
+    if (ct.includes('application/json')) body = await res.json();
+    else body = await res.text();
+    if (!res.ok) {
+      const detail = (body && body.detail) ? body.detail : body;
+      throw new Error(typeof detail === 'string' ? detail : JSON.stringify(detail));
+    }
+    return body;
+  }
+
+  function renderResult(data) {
+    resultEl.innerHTML = '';
+    if (data.kind === 'chat') {
+      const div = document.createElement('div');
+      div.className = 'ok';
+      div.textContent = data.text || '';
+      resultEl.appendChild(div);
+      return;
+    }
+    if (data.kind === 'image') {
+      const img = document.createElement('img');
+      img.src = data.url;
+      img.alt = 'generated';
+      resultEl.appendChild(img);
+      const a = document.createElement('a');
+      a.href = data.url;
+      a.textContent = 'Открыть / скачать';
+      a.style.display = 'inline-block';
+      a.style.marginTop = '8px';
+      resultEl.appendChild(a);
+      return;
+    }
+    if (data.kind === 'video') {
+      const v = document.createElement('video');
+      v.src = data.url;
+      v.controls = true;
+      v.playsInline = true;
+      resultEl.appendChild(v);
+      const a = document.createElement('a');
+      a.href = data.url;
+      a.textContent = 'Открыть / скачать';
+      a.style.display = 'inline-block';
+      a.style.marginTop = '8px';
+      resultEl.appendChild(a);
+      return;
+    }
+  }
+
+  async function loadMe() {
+    try {
+      const me = await api('/api/me');
+      const name = me.username ? '@' + me.username : ('id ' + me.tg_id);
+      userLine.textContent = `Пользователь: ${name}`;
+      if (me.is_pro) {
+        const dt = new Date(me.sub_until * 1000);
+        limitLine.textContent = `PRO активен до: ${dt.toLocaleString()}`;
+      } else {
+        limitLine.textContent = `Бесплатно: ${me.free_left} | Кредиты: ${me.credits}`;
+      }
+
+      linksRow.innerHTML = '';
+      let hasLinks = false;
+      if (me.channel_url) {
+        const b = document.createElement('button');
+        b.className = 'btn';
+        b.textContent = '📣 Канал';
+        b.onclick = () => WebApp?.openTelegramLink(me.channel_url) || window.open(me.channel_url, '_blank');
+        linksRow.appendChild(b);
+        hasLinks = true;
+      }
+      if (me.support_url) {
+        const b = document.createElement('button');
+        b.className = 'btn';
+        b.textContent = '🧑‍💻 Поддержка';
+        b.onclick = () => WebApp?.openLink(me.support_url) || window.open(me.support_url, '_blank');
+        linksRow.appendChild(b);
+        hasLinks = true;
+      }
+      linksCard.style.display = hasLinks ? 'block' : 'none';
+
+    } catch (e) {
+      showError('Ошибка авторизации Mini App. Открой приложение из Telegram ещё раз.');
+    }
+  }
+
+  btnGo.onclick = async () => {
+    clearError();
+    const prompt = promptEl.value.trim();
+    if (!prompt) return showError('Напиши промпт.');
+    btnGo.disabled = true;
+    btnGo.textContent = 'Генерирую…';
+    try {
+      const data = await api('/api/generate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ kind, prompt })
+      });
+      renderResult(data);
+      await loadMe();
+    } catch (e) {
+      showError(String(e.message || e));
+    } finally {
+      btnGo.disabled = false;
+      btnGo.textContent = 'Сгенерировать';
+    }
+  };
+
+  btnBuy.onclick = async () => {
+    clearError();
+    try {
+      const data = await api('/api/buy', { method: 'POST' });
+      if (!WebApp) {
+        window.open(data.invoiceLink, '_blank');
+        return;
+      }
+      WebApp.openInvoice(data.invoiceLink, async (status) => {
+        // status: paid/cancelled/failed/pending
+        await loadMe();
+        if (status === 'paid') {
+          WebApp.showAlert('✅ Оплата получена. PRO активирован!');
+        } else if (status === 'failed') {
+          WebApp.showAlert('Оплата не прошла.');
+        }
+      });
+    } catch (e) {
+      showError(String(e.message || e));
+    }
+  };
+
+  btnRef.onclick = async () => {
+    clearError();
+    try {
+      const data = await api('/api/ref');
+      if (!data.refLink) {
+        showError('В .env не задан BOT_USERNAME. Добавь и перезапусти сервис.');
+        return;
+      }
+      // Copy
+      try { await navigator.clipboard.writeText(data.refLink); } catch(e) {}
+      if (WebApp) {
+        WebApp.showAlert('Ссылка скопирована. Отправь другу: ' + data.refLink);
+      } else {
+        alert('Ссылка: ' + data.refLink);
+      }
+    } catch (e) {
+      showError(String(e.message || e));
+    }
+  };
+
+  loadMe();
+</script>
+</body>
+</html>

@@ -1,0 +1,36 @@
+services:
+  - type: web
+    name: creator-kristina-miniapp-bot
+    env: python
+    plan: free
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    envVars:
+      - key: BOT_TOKEN
+        sync: false
+      - key: HF_TOKEN
+        sync: false
+
+      # Optional but recommended
+      - key: PUBLIC_BASE_URL
+        sync: false
+      - key: BOT_USERNAME
+        sync: false
+      - key: CHANNEL_URL
+        sync: false
+      - key: SUPPORT_URL
+        sync: false
+
+      # Hugging Face Inference Providers
+      - key: HF_PROVIDER
+        value: auto
+      - key: HF_CHAT_MODEL
+        value: HuggingFaceH4/zephyr-7b-beta
+      - key: HF_IMAGE_MODEL
+        value: black-forest-labs/FLUX.1-schnell
+      - key: HF_VIDEO_MODEL
+        value: Wan-AI/Wan2.1-T2V-14B
+
+      # Monetization
+      - key: PRO_PRICE_XTR
+        value: 399
